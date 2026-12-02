@@ -20,6 +20,9 @@ from utils.landmark_features import (
     create_face_mesh,
     extract_face_landmarks,
 )
+from model_api import ApiModel, api_options
+
+API_CHOICES = api_options("emotion-detection", {"cnn": "CNN", "resnet": "ResNet"})  # {} if the API is unreachable
 from sklearn.metrics import confusion_matrix
 
 st.set_page_config(page_title="Facial Emotion Dashboard", layout="wide")
@@ -86,6 +89,8 @@ def load_landmark_accuracy():
 # Load model
 @st.cache_resource
 def load_model(model_type):
+    if model_type in API_CHOICES:
+        return ApiModel("emotion-detection", API_CHOICES[model_type]["alias"]).eval()
     if model_type == "CNN":
         model = EmotionCNN(num_classes=7).to(device)
         model.load_state_dict(torch.load("saved_models/cnn.pth", map_location=device))
@@ -201,8 +206,14 @@ def show_landmark_misclassified(model, dataset, max_images=12):
     st.pyplot(fig)
 
 # Sidebar controls
-model_choice = st.sidebar.selectbox("Choose Model", ["CNN", "ResNet", LANDMARK_MODEL])
+model_choice = st.sidebar.selectbox(
+    "Choose Model",
+    (list(API_CHOICES) + [LANDMARK_MODEL]) if API_CHOICES
+    else ["CNN", "ResNet", LANDMARK_MODEL],
+)
 model = load_model(model_choice)
+if model_choice in API_CHOICES:
+    st.sidebar.caption(API_CHOICES[model_choice]["caption"])
 
 if model is None:
     st.warning(
@@ -276,8 +287,12 @@ else:
 
     # Display model performance chart
     st.markdown("<h2 style='margin-bottom:5px;'>📊 Model Accuracy Comparison</h2>", unsafe_allow_html=True)
-    model_names = ["CNN", "ResNet", "MediaPipe"]
-    test_accuracies = [51.36, 58.65, load_landmark_accuracy()]
+    if API_CHOICES:
+        model_names = list(API_CHOICES) + ["MediaPipe"]
+        test_accuracies = [c["clean_pct"] for c in API_CHOICES.values()] + [load_landmark_accuracy()]
+    else:
+        model_names = ["CNN", "ResNet", "MediaPipe"]
+        test_accuracies = [51.36, 58.65, load_landmark_accuracy()]
     fig2, ax2 = plt.subplots()
     ax2.bar(model_names, test_accuracies, color=["skyblue", "lightgreen", "lightcoral"])
     ax2.set_ylim(0, 100)
